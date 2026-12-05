@@ -1058,3 +1058,360 @@ footer span {
     font-size: 17px;
   }
 }
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const defaults = {
+    name: "เจ้าทอง",
+    coins: 250,
+    hp: 100,
+    maxHp: 100,
+    attack: 12,
+    defense: 8,
+    level: 1,
+    xp: 0,
+    wins: 0,
+    losses: 0
+  };
+
+  let state = {
+    ...defaults,
+    ...(JSON.parse(localStorage.getItem("cf26-save") || "null") || {})
+  };
+
+  let battle = null;
+  let toastTimer;
+
+  const save = () => {
+    localStorage.setItem("cf26-save", JSON.stringify(state));
+    render();
+  };
+
+  const log = message => {
+    const p = document.createElement("p");
+    p.textContent = message;
+    $("logList").prepend(p);
+
+    while ($("logList").children.length > 12) {
+      $("logList").lastChild.remove();
+    }
+  };
+
+  const toast = message => {
+    $("toast").textContent = message;
+    $("toast").classList.add("show");
+
+    clearTimeout(toastTimer);
+
+    toastTimer = setTimeout(() => {
+      $("toast").classList.remove("show");
+    }, 1900);
+  };
+
+  const addXp = amount => {
+    state.xp += amount;
+
+    while (state.xp >= state.level * 50) {
+      state.xp -= state.level * 50;
+      state.level++;
+      state.attack += 2;
+      state.defense += 1;
+      state.maxHp += 5;
+      state.hp = state.maxHp;
+
+      log(`🎉 ${state.name} เลเวลอัปเป็น ${state.level}!`);
+      toast(`เลเวลอัป! ตอนนี้เลเวล ${state.level}`);
+    }
+  };
+
+  function render() {
+    $("coins").textContent = state.coins;
+
+    $("hpStat").textContent =
+      `${state.hp}/${state.maxHp}`;
+
+    $("hpBar").style.width =
+      `${state.hp / state.maxHp * 100}%`;
+
+    $("attackStat").textContent = state.attack;
+    $("defenseStat").textContent = state.defense;
+    $("levelStat").textContent = state.level;
+
+    $("xpText").textContent =
+      `EXP ${state.xp}/${state.level * 50}`;
+
+    $("chickenName").textContent = state.name;
+    $("playerBattleName").textContent = state.name;
+
+    $("xpBar").style.width =
+      `${state.xp / (state.level * 50) * 100}%`;
+
+    $("xpLabel").textContent =
+      `${state.xp} / ${state.level * 50} EXP`;
+  }
+
+  function spend(amount) {
+    if (state.coins < amount) {
+      toast("เหรียญไม่พอ!");
+      return false;
+    }
+
+    state.coins -= amount;
+    return true;
+  }
+
+  // เปลี่ยนชื่อไก่
+  $("renameBtn").onclick = () => {
+    const name = prompt("ตั้งชื่อไก่ของคุณ", state.name);
+
+    if (name && name.trim()) {
+      state.name = name.trim().slice(0, 18);
+      save();
+      log(`✏️ เปลี่ยนชื่อไก่เป็น ${state.name}`);
+    }
+  };
+
+  // ให้อาหาร
+  $("feedBtn").onclick = () => {
+    if (state.hp === state.maxHp) {
+      toast("พลังชีวิตเต็มแล้ว");
+      return;
+    }
+
+    const old = state.hp;
+    state.hp = Math.min(state.maxHp, state.hp + 20);
+
+    save();
+    log(`🌽 ให้อาหาร ฟื้นพลัง ${state.hp - old} หน่วย`);
+    toast("ไก่อิ่มแล้ว!");
+  };
+
+  // ฝึกซ้อม
+  $("trainBtn").onclick = () => {
+    if (!spend(20)) return;
+
+    addXp(15);
+    state.attack += 1;
+
+    save();
+    log("🏃 ฝึกซ้อมสำเร็จ! ได้ EXP 15 และพลังโจมตี +1");
+    toast("ฝึกซ้อมสำเร็จ!");
+  };
+
+  // พักผ่อน
+  $("restBtn").onclick = () => {
+    if (!spend(15)) return;
+
+    state.hp = state.maxHp;
+
+    save();
+    log("🛏️ พักผ่อนเต็มที่ พลังชีวิตเต็มแล้ว");
+    toast("ฟื้นพลังเต็มแล้ว");
+  };
+
+  // ร้านค้าอาหาร
+  $("buyFood").onclick = () => {
+    if (!spend(35)) return;
+
+    const old = state.hp;
+    state.hp = Math.min(state.maxHp, state.hp + 35);
+
+    save();
+    log(`🥕 ซื้ออาหาร ฟื้น HP ${state.hp - old}`);
+    toast("ซื้ออาหารเรียบร้อย");
+  };
+
+  // ร้านค้าวิตามิน
+  $("buyVitamin").onclick = () => {
+    if (!spend(50)) return;
+
+    addXp(25);
+    save();
+
+    log("💊 ใช้วิตามิน ได้รับ EXP 25");
+    toast("ได้รับ EXP 25");
+  };
+
+  // เปิดสนามแข่งขัน
+  $("battleBtn").onclick = () => {
+    if (state.hp < 20) {
+      toast("พลังชีวิตต่ำเกินไป! ให้อาหารหรือพักก่อน");
+      return;
+    }
+
+    startBattle();
+  };
+
+  function startBattle() {
+    battle = {
+      player: state.hp,
+      enemy: 85 + state.level * 8,
+      enemyMax: 85 + state.level * 8,
+      guard: false,
+      dodged: false,
+      finished: false
+    };
+
+    $("battleModal").classList.remove("hidden");
+
+    $("battleTitle").textContent = "การแข่งขันเริ่มแล้ว!";
+    $("battleMessage").textContent =
+      "เลือกกลยุทธ์เพื่อเอาชนะคู่แข่ง!";
+
+    $("battleActions").classList.remove("hidden");
+    $("battleDone").classList.add("hidden");
+
+    updateBattle();
+  }
+
+  function updateBattle() {
+    $("playerBattleBar").style.width =
+      Math.max(0, battle.player / state.maxHp * 100) + "%";
+
+    $("enemyBattleBar").style.width =
+      Math.max(0, battle.enemy / battle.enemyMax * 100) + "%";
+
+    $("playerBattleHp").textContent =
+      Math.max(0, battle.player) + " HP";
+
+    $("enemyBattleHp").textContent =
+      Math.max(0, battle.enemy) + " HP";
+  }
+
+  function finishBattle(win) {
+    battle.finished = true;
+
+    $("battleActions").classList.add("hidden");
+    $("battleDone").classList.remove("hidden");
+
+    if (win) {
+      const reward = 70 + state.level * 10;
+
+      state.coins += reward;
+      state.wins++;
+      state.hp = Math.max(1, battle.player);
+
+      addXp(30);
+
+      $("battleTitle").textContent = "🏆 ชนะการแข่งขัน!";
+      $("battleMessage").textContent =
+        `ยอดเยี่ยม! คุณได้รับ ${reward} เหรียญ และ EXP 30`;
+
+      log(`🏆 ${state.name} ชนะการแข่งขัน รับ ${reward} เหรียญ`);
+    } else {
+      state.losses++;
+      state.hp = Math.max(1, Math.min(state.hp, battle.player));
+
+      $("battleTitle").textContent = "จบการแข่งขัน";
+      $("battleMessage").textContent =
+        "ครั้งนี้คู่แข่งทำได้ดีกว่า ลองฝึกซ้อมแล้วกลับมาใหม่!";
+
+      log("💪 แพ้การแข่งขัน พร้อมกลับมาฝึกใหม่");
+    }
+
+    save();
+    updateBattle();
+  }
+
+  // ระบบต่อสู้
+  $("battleActions").addEventListener("click", event => {
+    const btn = event.target.closest("button[data-move]");
+
+    if (!btn || !battle || battle.finished) return;
+
+    const move = btn.dataset.move;
+    let message = "";
+
+    if (move === "attack") {
+      const damage = Math.max(
+        5,
+        state.attack + Math.floor(Math.random() * 8) - 2
+      );
+
+      battle.enemy = Math.max(0, battle.enemy - damage);
+
+      message = `${state.name} โจมตี ทำคะแนนได้ ${damage}!`;
+
+    } else if (move === "guard") {
+      battle.guard = true;
+      message = `${state.name} ตั้งรับอย่างระมัดระวัง`;
+
+    } else if (move === "dodge") {
+      battle.guard = false;
+      battle.dodged = true;
+      message = `${state.name} เคลื่อนตัวหลบอย่างว่องไว!`;
+    }
+
+    if (battle.enemy <= 0) {
+      $("battleMessage").textContent = message;
+      updateBattle();
+      finishBattle(true);
+      return;
+    }
+
+    const enemyHit =
+      8 + Math.floor(Math.random() * 9) +
+      Math.floor(state.level / 2);
+
+    if (battle.dodged) {
+      message += " คู่แข่งบุกมาแต่หลบได้!";
+      battle.dodged = false;
+
+    } else if (battle.guard) {
+      const reduced = Math.max(
+        2,
+        enemyHit - state.defense - 5
+      );
+
+      battle.player = Math.max(0, battle.player - reduced);
+
+      message += ` ตั้งรับได้ เสียพลัง ${reduced}`;
+      battle.guard = false;
+
+    } else {
+      const taken = Math.max(2, enemyHit - state.defense);
+
+      battle.player = Math.max(0, battle.player - taken);
+
+      message += ` คู่แข่งตอบโต้ เสียพลัง ${taken}`;
+    }
+
+    $("battleMessage").textContent = message;
+
+    updateBattle();
+
+    if (battle.player <= 0) {
+      finishBattle(false);
+    }
+  });
+
+  // กลับฟาร์ม
+  $("battleDone").onclick = () => {
+    $("battleModal").classList.add("hidden");
+  };
+
+  $("closeBattle").onclick = () => {
+    $("battleModal").classList.add("hidden");
+  };
+
+  // เริ่มเกมใหม่
+  $("resetBtn").onclick = () => {
+    if (confirm("เริ่มเกมใหม่ใช่ไหม? ความคืบหน้าจะถูกลบ")) {
+      state = { ...defaults };
+
+      localStorage.removeItem("cf26-save");
+
+      $("logList").innerHTML = "";
+
+      log("🌱 เริ่มต้นฟาร์มใหม่แล้ว ขอให้โชคดี!");
+
+      save();
+      toast("เริ่มเกมใหม่เรียบร้อย");
+    }
+  };
+
+  // โหลดข้อมูลเกม
+  render();
+
+})();
+      
